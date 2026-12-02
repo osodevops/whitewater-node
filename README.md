@@ -522,3 +522,7 @@ escape hatches for the same wire contract.
 | `wcl(script)` `commands([...])` `WriterSessionClient` `ReaderSessionClient` `SubscriptionMemberClient` `FeedClient` | script, raw commands | Byte-level wire access |
 | `WhitewaterError` | `code` | `Refused` `StaleSession` `AmbiguousResult` `Conflict` `Unavailable` `LeaseConflict` |
 | `createFakeRiverbed()` | — | Loopback wire-contract test double |
+
+## License
+
+Apache-2.0 — Copyright 2026 Finnstream Oy. See [LICENSE](LICENSE).

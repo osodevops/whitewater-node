@@ -2,6 +2,7 @@
   "name": "whitewater-client",
   "version": "0.1.0",
   "description": "Whitewater SDK for Node.js/TypeScript: Admin (WCL), Writer, Reader, and Subscription member clients over the whitewater-protocol wire contract",
+  "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

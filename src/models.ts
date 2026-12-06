@@ -194,12 +194,18 @@ export interface StoreFreshness {
   servedBy: string;
 }
 
-/** One StateStore row: its primary key and payload bytes. */
+/** One StateStore row: its primary key and payload bytes. `metadata`
+ * carries the optional record Metadata the writing mutation supplied —
+ * the same writer-supplied key/value bytes Feed records accept; absent
+ * when the row was written without metadata. `updatedAtNs` is the Unix
+ * epoch nanoseconds of the mutation that last wrote the row. */
 export interface StoreRow {
   key: Buffer;
   payload: Buffer;
   appliedCursor?: string;
   freshness?: StoreFreshness;
+  metadata?: Record<string, Buffer>;
+  updatedAtNs?: bigint;
 }
 
 /** A named-key lookup result: rows plus the serving replica's freshness. */

@@ -1246,6 +1246,7 @@ export class StateStore {
       | ((k: GenericStoreKeySet) => void)
       | string,
     mutationId = randomUUID(),
+    metadata?: Record<string, Buffer | string>,
   ): Promise<MutationResult> {
     let record: Record<string, StoreValue | StoreValue[]> | undefined;
     if (typeof named === "function") {
@@ -1268,6 +1269,13 @@ export class StateStore {
       payload_base64: pBuf.toString("base64"),
     };
     if (record && Object.keys(record).length > 0) op.named = wire.namedValues(record);
+    if (metadata && Object.keys(metadata).length > 0) {
+      const wireMetadata: Record<string, string> = {};
+      for (const [name, value] of Object.entries(metadata)) {
+        wireMetadata[name] = keyBytes(value).toString("base64");
+      }
+      op.metadata_base64 = wireMetadata;
+    }
     return wire.mutationResult(
       await this.boundTransport().post("/v1/state-stores/mutate", {
         store: this.name,
@@ -1297,6 +1305,10 @@ export class StateStore {
       freshness: wire.storeFreshness(response),
     };
     if (response.applied_cursor != null) row.appliedCursor = String(response.applied_cursor);
+    const lookupMetadata = wire.rowMetadataPublic(response);
+    if (lookupMetadata) row.metadata = lookupMetadata;
+    const lookupUpdated = wire.rowUpdatedAtNsPublic(response);
+    if (lookupUpdated != null) row.updatedAtNs = lookupUpdated;
     return row;
   }
 

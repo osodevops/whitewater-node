@@ -240,6 +240,26 @@ export function storeFreshness(node: Json): StoreFreshness {
   };
 }
 
+export function rowMetadataPublic(node: Json): Record<string, Buffer> | undefined {
+  const raw = node.metadata_base64;
+  if (raw == null || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const metadata: Record<string, Buffer> = {};
+  for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value === "string") metadata[name] = Buffer.from(value, "base64");
+  }
+  return Object.keys(metadata).length > 0 ? metadata : undefined;
+}
+
+export function rowUpdatedAtNsPublic(node: Json): bigint | undefined {
+  const value = node.updated_at_ns;
+  if (value == null) return undefined;
+  try {
+    return BigInt(String(value));
+  } catch {
+    return undefined;
+  }
+}
+
 function storeRow(node: Json, freshness?: StoreFreshness): StoreRow {
   const row: StoreRow = {
     key: Buffer.from(str(node.key_base64), "base64"),
@@ -247,6 +267,10 @@ function storeRow(node: Json, freshness?: StoreFreshness): StoreRow {
   };
   if (node.applied_cursor != null) row.appliedCursor = str(node.applied_cursor);
   if (freshness) row.freshness = freshness;
+  const metadata = rowMetadataPublic(node);
+  if (metadata) row.metadata = metadata;
+  const updatedAtNs = rowUpdatedAtNsPublic(node);
+  if (updatedAtNs != null) row.updatedAtNs = updatedAtNs;
   return row;
 }
 

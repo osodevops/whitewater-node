@@ -250,14 +250,21 @@ export function rowMetadataPublic(node: Json): Record<string, Buffer> | undefine
   return Object.keys(metadata).length > 0 ? metadata : undefined;
 }
 
-export function rowUpdatedAtNsPublic(node: Json): bigint | undefined {
-  const value = node.updated_at_ns;
+export function rowTimestampNsPublic(node: Json, field: string): bigint | undefined {
+  const value = node[field];
   if (value == null) return undefined;
   try {
     return BigInt(String(value));
   } catch {
     return undefined;
   }
+}
+
+export function rowUpdateCountPublic(node: Json): number | undefined {
+  const value = node.update_count;
+  if (value == null) return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 function storeRow(node: Json, freshness?: StoreFreshness): StoreRow {
@@ -269,8 +276,12 @@ function storeRow(node: Json, freshness?: StoreFreshness): StoreRow {
   if (freshness) row.freshness = freshness;
   const metadata = rowMetadataPublic(node);
   if (metadata) row.metadata = metadata;
-  const updatedAtNs = rowUpdatedAtNsPublic(node);
+  const createdAtNs = rowTimestampNsPublic(node, "created_at_ns");
+  if (createdAtNs != null) row.createdAtNs = createdAtNs;
+  const updatedAtNs = rowTimestampNsPublic(node, "updated_at_ns");
   if (updatedAtNs != null) row.updatedAtNs = updatedAtNs;
+  const updateCount = rowUpdateCountPublic(node);
+  if (updateCount != null) row.updateCount = updateCount;
   return row;
 }
 

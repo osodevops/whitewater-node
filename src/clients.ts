@@ -1307,8 +1307,12 @@ export class StateStore {
     if (response.applied_cursor != null) row.appliedCursor = String(response.applied_cursor);
     const lookupMetadata = wire.rowMetadataPublic(response);
     if (lookupMetadata) row.metadata = lookupMetadata;
-    const lookupUpdated = wire.rowUpdatedAtNsPublic(response);
+    const lookupCreated = wire.rowTimestampNsPublic(response, "created_at_ns");
+    if (lookupCreated != null) row.createdAtNs = lookupCreated;
+    const lookupUpdated = wire.rowTimestampNsPublic(response, "updated_at_ns");
     if (lookupUpdated != null) row.updatedAtNs = lookupUpdated;
+    const lookupCount = wire.rowUpdateCountPublic(response);
+    if (lookupCount != null) row.updateCount = lookupCount;
     return row;
   }
 

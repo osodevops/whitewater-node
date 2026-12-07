@@ -205,7 +205,9 @@ export interface StoreRow {
   appliedCursor?: string;
   freshness?: StoreFreshness;
   metadata?: Record<string, Buffer>;
+  createdAtNs?: bigint;
   updatedAtNs?: bigint;
+  updateCount?: number;
 }
 
 /** A named-key lookup result: rows plus the serving replica's freshness. */

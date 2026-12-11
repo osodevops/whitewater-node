@@ -35,6 +35,7 @@ export interface ServerFeedback {
   retryAfterMs: number;
   maxFrameBytes: number;
   hotKey: boolean;
+  routeEpoch?: number;
 }
 
 export interface AppendResult {

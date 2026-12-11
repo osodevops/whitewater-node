@@ -60,7 +60,75 @@ export interface AppendInput {
   metadata?: Record<string, Buffer>;
 }
 
+const BLAKE3_IV = new Uint32Array([
+  0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+  0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+]);
+
+const BLAKE3_SCHED = [
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+  [2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8],
+  [3, 4, 10, 12, 13, 2, 7, 14, 6, 5, 9, 0, 11, 15, 8, 1],
+  [10, 7, 12, 9, 14, 3, 13, 15, 4, 0, 11, 2, 5, 8, 1, 6],
+  [12, 13, 9, 11, 15, 10, 14, 8, 7, 2, 5, 3, 0, 1, 6, 4],
+  [9, 14, 11, 5, 8, 12, 15, 1, 13, 3, 0, 10, 2, 6, 4, 7],
+  [11, 15, 5, 0, 1, 9, 8, 6, 14, 10, 2, 12, 3, 4, 7, 13],
+];
+
+function rotr32(x: number, n: number): number {
+  return ((x >>> n) | (x << (32 - n))) >>> 0;
+}
+
+function b3G(v: Uint32Array, a: number, b: number, c: number, d: number, mx: number, my: number): void {
+  v[a] = (v[a] + v[b] + mx) >>> 0;
+  v[d] = rotr32(v[d] ^ v[a], 16);
+  v[c] = (v[c] + v[d]) >>> 0;
+  v[b] = rotr32(v[b] ^ v[c], 12);
+  v[a] = (v[a] + v[b] + my) >>> 0;
+  v[d] = rotr32(v[d] ^ v[a], 8);
+  v[c] = (v[c] + v[d]) >>> 0;
+  v[b] = rotr32(v[b] ^ v[c], 7);
+}
+
+function keyToken16(keyBuf: Buffer): Buffer {
+  const len = Math.min(keyBuf.length, 64);
+  const m = new Uint32Array(16);
+  for (let i = 0; i < len; i++) {
+    m[i >> 2] = (m[i >> 2] | (keyBuf[i] << ((i & 3) << 3))) >>> 0;
+  }
+  const v = new Uint32Array([
+    BLAKE3_IV[0], BLAKE3_IV[1], BLAKE3_IV[2], BLAKE3_IV[3],
+    BLAKE3_IV[4], BLAKE3_IV[5], BLAKE3_IV[6], BLAKE3_IV[7],
+    BLAKE3_IV[0], BLAKE3_IV[1], BLAKE3_IV[2], BLAKE3_IV[3],
+    0, 0, len, 11,
+  ]);
+  for (let r = 0; r < 7; r++) {
+    const s = BLAKE3_SCHED[r];
+    b3G(v, 0, 4, 8, 12, m[s[0]], m[s[1]]);
+    b3G(v, 1, 5, 9, 13, m[s[2]], m[s[3]]);
+    b3G(v, 2, 6, 10, 14, m[s[4]], m[s[5]]);
+    b3G(v, 3, 7, 11, 15, m[s[6]], m[s[7]]);
+    b3G(v, 0, 5, 10, 15, m[s[8]], m[s[9]]);
+    b3G(v, 1, 6, 11, 12, m[s[10]], m[s[11]]);
+    b3G(v, 2, 7, 8, 13, m[s[12]], m[s[13]]);
+    b3G(v, 3, 4, 9, 14, m[s[14]], m[s[15]]);
+  }
+  const out = Buffer.allocUnsafe(16);
+  for (let i = 0; i < 4; i++) {
+    out.writeUInt32LE((v[i] ^ v[i + 8]) >>> 0, i * 4);
+  }
+  return out;
+}
+
+interface WriterRouteEntry {
+  endExclusive: Buffer | null;
+  ownerBase: string;
+}
+
 export class WriterSessionClient {
+  private _routeEpoch = 0;
+  private _routes: WriterRouteEntry[] = [];
+
   constructor(
     private readonly transport: Transport,
     private readonly writer: string,
@@ -73,8 +141,16 @@ export class WriterSessionClient {
     return this._sessionEpoch;
   }
 
+  /** Cached Feed route-version token. */
+  get routeEpoch(): number {
+    return this._routeEpoch;
+  }
+
   useCompression(enabled = true): WriterSessionClient {
-    return new WriterSessionClient(this.transport, this.writer, this.sessionEpoch, enabled);
+    const next = new WriterSessionClient(this.transport, this.writer, this.sessionEpoch, enabled);
+    next._routeEpoch = this._routeEpoch;
+    next._routes = this._routes;
+    return next;
   }
 
   async validateWrite(key: Buffer | null | undefined, payload: Buffer): Promise<void> {
@@ -100,7 +176,98 @@ export class WriterSessionClient {
     return wire.appendResult(await this.transport.post("/v1/writers/append", body));
   }
 
+  applyRouteNode(node: Record<string, unknown> | undefined): void {
+    if (!node) return;
+    const epoch = typeof node.route_epoch === "number" ? node.route_epoch : 0;
+    const raw = Array.isArray(node.range_routes)
+      ? node.range_routes
+      : Array.isArray(node.routes)
+        ? node.routes
+        : null;
+    if (!raw || raw.length === 0) return;
+    const eps = this.transport.getEndpoints();
+    const entries: WriterRouteEntry[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== "object") continue;
+      const obj = item as Record<string, unknown>;
+      const endHex = typeof obj.end_exclusive === "string" && obj.end_exclusive.length === 32
+        ? obj.end_exclusive
+        : null;
+      const endExclusive = endHex ? Buffer.from(endHex, "hex") : null;
+      const owner = typeof obj.owner === "string" ? obj.owner : "";
+      let ownerBase = "";
+      for (let i = 0; i < eps.length; i++) {
+        const num = String(i + 1);
+        if (owner.endsWith("node" + num) || owner.endsWith("-" + num)) {
+          ownerBase = eps[i];
+          break;
+        }
+      }
+      if (!ownerBase && eps.length > 0) ownerBase = eps[0];
+      entries.push({ endExclusive, ownerBase });
+    }
+    this._routeEpoch = epoch;
+    this._routes = entries;
+  }
+
+  async refreshRoutes(): Promise<number> {
+    const response = (await this.transport.post("/v1/writers/routes", {
+      writer: this.writer,
+    })) as Record<string, unknown>;
+    this.applyRouteNode(response);
+    return this._routeEpoch;
+  }
+
+  private selectRouteIndex(key: Buffer | null | undefined): number {
+    const routes = this._routes;
+    if (routes.length <= 1 || !key || key.length === 0) return 0;
+    const tok = keyToken16(key);
+    for (let i = 0; i < routes.length; i++) {
+      const end = routes[i].endExclusive;
+      if (end === null || Buffer.compare(tok, end) < 0) return i;
+    }
+    return routes.length - 1;
+  }
+
   async appendBatch(records: AppendInput[]): Promise<AppendBatchResult> {
+    const routes = this._routes;
+    const cachedEpoch = this._routeEpoch;
+    if (routes.length > 1 && records.length > 1) {
+      const idxBuckets: number[][] = routes.map(() => []);
+      const recBuckets: AppendInput[][] = routes.map(() => []);
+      for (let i = 0; i < records.length; i++) {
+        const rIdx = this.selectRouteIndex(records[i].key);
+        idxBuckets[rIdx].push(i);
+        recBuckets[rIdx].push(records[i]);
+      }
+      const nonEmpty = recBuckets.filter((b) => b.length > 0).length;
+      if (nonEmpty > 1) {
+        const ordered: AppendResult[] = new Array(records.length);
+        let lastFeedback = wire.feedback({});
+        for (let rIdx = 0; rIdx < routes.length; rIdx++) {
+          const subRecords = recBuckets[rIdx];
+          if (subRecords.length === 0) continue;
+          const sub = await this.sendSubBatch(routes[rIdx].ownerBase, subRecords, cachedEpoch);
+          lastFeedback = sub.feedback;
+          const indices = idxBuckets[rIdx];
+          for (let j = 0; j < indices.length; j++) {
+            ordered[indices[j]] = sub.results[j];
+          }
+        }
+        return { results: ordered, feedback: lastFeedback };
+      }
+    }
+    const target = routes.length > 0 && records.length > 0
+      ? routes[this.selectRouteIndex(records[0].key)].ownerBase
+      : "";
+    return this.sendSubBatch(target, records, cachedEpoch);
+  }
+
+  private async sendSubBatch(
+    target: string,
+    records: AppendInput[],
+    cachedEpoch: number,
+  ): Promise<AppendBatchResult> {
     for (const r of records) {
       await this.validateWrite(r.key, r.payload);
     }
@@ -120,13 +287,40 @@ export class WriterSessionClient {
     if (this.compression) {
       for (const record of body.records) record.use_compression = true;
     }
-    const response = (await this.transport.post("/v1/writers/append-batch", body)) as {
-      results?: unknown[];
-      feedback?: unknown;
-    };
+    let response: { results?: unknown[]; feedback?: unknown };
+    if (target) {
+      try {
+        response = (await this.transport.postOn(target, "/v1/writers/append-batch", body)) as {
+          results?: unknown[];
+          feedback?: unknown;
+        };
+      } catch (err) {
+        if (err instanceof Unavailable) {
+          response = (await this.transport.post("/v1/writers/append-batch", body)) as {
+            results?: unknown[];
+            feedback?: unknown;
+          };
+        } else {
+          throw err;
+        }
+      }
+    } else {
+      response = (await this.transport.post("/v1/writers/append-batch", body)) as {
+        results?: unknown[];
+        feedback?: unknown;
+      };
+    }
+    const fb = wire.feedback(response.feedback);
+    if ((fb.routeEpoch ?? 0) > 0 && cachedEpoch > 0 && fb.routeEpoch !== cachedEpoch) {
+      try {
+        await this.refreshRoutes();
+      } catch {
+        // best-effort route cache refresh
+      }
+    }
     return {
       results: (response.results ?? []).map(wire.appendResult),
-      feedback: wire.feedback(response.feedback),
+      feedback: fb,
     };
   }
 }

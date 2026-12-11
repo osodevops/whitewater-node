@@ -23,6 +23,10 @@ export class Transport {
     this.endpoints = endpoints.map((e) => e.replace(/\/+$/, ""));
   }
 
+  getEndpoints(): readonly string[] {
+    return this.endpoints;
+  }
+
   private endpoint(): string {
     const endpoint = this.endpoints[this.next % this.endpoints.length];
     this.next += 1;
@@ -40,8 +44,12 @@ export class Transport {
   }
 
   async post(path: string, body: unknown): Promise<unknown> {
+    return this.postOn(this.endpoint(), path, body);
+  }
+
+  async postOn(base: string, path: string, body: unknown): Promise<unknown> {
     return this.roundTrip(() =>
-      fetch(this.endpoint() + path, {
+      fetch(base + path, {
         method: "POST",
         headers: { ...this.headers(), "content-type": "application/json" },
         body: JSON.stringify(body),

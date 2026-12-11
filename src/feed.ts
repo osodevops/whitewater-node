@@ -558,12 +558,14 @@ export class Feed<K, V> {
     }
     const openSession = async (): Promise<WriterSessionClient> => {
       const setup = await this.client.openWriterSession(writerName);
-      const epoch = (setup.results[0]?.data as { session_epoch?: number } | undefined)
-        ?.session_epoch;
+      const data = setup.results[0]?.data as Record<string, unknown> | undefined;
+      const epoch = data?.session_epoch;
       if (typeof epoch !== "number" || epoch === 0) {
         throw new Error(`open_writer_session returned no session_epoch for ${writerName}`);
       }
-      return this.client.writer(writerName, epoch);
+      const sessionClient = this.client.writer(writerName, epoch);
+      sessionClient.applyRouteNode(data);
+      return sessionClient;
     };
     return new FeedWriter<K, V>(
       await openSession(),

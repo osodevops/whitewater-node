@@ -63,6 +63,7 @@ export function feedback(node: unknown): ServerFeedback {
     retryAfterMs: Number(n.retry_after_ms ?? 0),
     maxFrameBytes: Number(n.max_frame_bytes ?? 0),
     hotKey: Boolean(n.hot_key ?? false),
+    routeEpoch: Number(n.route_epoch ?? 0),
   };
 }
 

@@ -64,6 +64,8 @@ export function feedback(node: unknown): ServerFeedback {
     maxFrameBytes: Number(n.max_frame_bytes ?? 0),
     hotKey: Boolean(n.hot_key ?? false),
     routeEpoch: Number(n.route_epoch ?? 0),
+    queueDepth: Number(n.queue_depth ?? 0),
+    commitLatencyUs: Number(n.commit_latency_us ?? 0),
   };
 }
 

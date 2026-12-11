@@ -42,6 +42,7 @@ import type {
   StoreExtractor,
   StorePage,
   StoreRow,
+  ServerFeedback,
   StoreRows,
   StoreValue,
   TemporaryFetchOptions,
@@ -51,6 +52,88 @@ import type {
 import { ReaderStart as readerStart } from "./models.js";
 import { Transport } from "./transport.js";
 import * as wire from "./wire.js";
+
+export class VirtualClock {
+  static readonly SLOTS_PER_DAY = 96;
+  private nowNsValue: bigint;
+
+  constructor(startNs: bigint = 0n) {
+    this.nowNsValue = startNs;
+  }
+
+  nowNs(): bigint {
+    return this.nowNsValue;
+  }
+
+  setNs(ns: bigint): void {
+    this.nowNsValue = ns;
+  }
+
+  advanceMs(ms: number): void {
+    this.nowNsValue += BigInt(Math.round(ms * 1_000_000));
+  }
+
+  slotOfDay(): number {
+    const dayNs = 86_400_000_000_000n;
+    const slotNs = 900_000_000_000n;
+    const rem = ((this.nowNsValue % dayNs) + dayNs) % dayNs;
+    const slot = Number(rem / slotNs);
+    return Math.min(VirtualClock.SLOTS_PER_DAY - 1, slot);
+  }
+}
+
+export class PredictiveAutoTuner {
+  private readonly slider: number;
+  private readonly maxBatch: number;
+  private readonly maxLingerMs: number;
+  private recentRate = 0;
+  private readonly slotRates = new Float64Array(VirtualClock.SLOTS_PER_DAY);
+  private congestionClamp = 0;
+
+  constructor(
+    private readonly clock: VirtualClock,
+    slider: number,
+    maxBatch: number,
+    maxLingerMs: number,
+  ) {
+    this.slider = Math.max(0, Math.min(1, slider));
+    this.maxBatch = Math.max(1, maxBatch);
+    this.maxLingerMs = Math.max(0, maxLingerMs);
+  }
+
+  observe(records: number, windowMs: number, feedback?: ServerFeedback): void {
+    const secs = Math.max(0.001, windowMs / 1000);
+    const rate = records / secs;
+    this.recentRate = this.recentRate * 0.7 + rate * 0.3;
+    const slot = this.clock.slotOfDay();
+    this.slotRates[slot] =
+      this.slotRates[slot] === 0 ? rate : this.slotRates[slot] * 0.6 + rate * 0.4;
+    if (
+      feedback &&
+      (feedback.hotKey ||
+        feedback.pressure > 0.75 ||
+        (feedback.queueDepth ?? 0) > 64 ||
+        (feedback.commitLatencyUs ?? 0) > 100_000)
+    ) {
+      this.congestionClamp = Math.max(1, feedback.recommendedBatchCount || 16);
+    } else {
+      this.congestionClamp = 0;
+    }
+  }
+
+  evaluate(inFlight: number): { batchCap: number; lingerMs: number } {
+    const effective = Math.max(this.recentRate, this.slotRates[this.clock.slotOfDay()]);
+    if (inFlight === 0 && effective < 50) {
+      return { batchCap: 1, lingerMs: 0 };
+    }
+    const intensity = Math.max(0.05, Math.min(1.0, effective / 10_000));
+    let cap = Math.round(this.maxBatch * intensity * (0.25 + 0.75 * this.slider));
+    cap = Math.max(1, Math.min(this.maxBatch, cap));
+    if (this.congestionClamp > 0) cap = Math.min(cap, this.congestionClamp);
+    const lingerMs = this.maxLingerMs * intensity * this.slider;
+    return { batchCap: cap, lingerMs };
+  }
+}
 
 export interface AppendInput {
   requestId?: string;

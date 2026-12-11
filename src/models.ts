@@ -36,6 +36,8 @@ export interface ServerFeedback {
   maxFrameBytes: number;
   hotKey: boolean;
   routeEpoch?: number;
+  queueDepth?: number;
+  commitLatencyUs?: number;
 }
 
 export interface AppendResult {

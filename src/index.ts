@@ -5,6 +5,8 @@ export {
   StateStoresClient,
   Subscription,
   SubscriptionMemberClient,
+  PredictiveAutoTuner,
+  VirtualClock,
   WhitewaterClient,
   WriterSessionClient,
 } from "./clients.js";

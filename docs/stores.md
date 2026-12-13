@@ -5,6 +5,11 @@ RF3-replicated, Fjall-backed, and queryable from any Node. The SDK's
 `StateStore` is a thin facade over it: it holds no rows, keeps no local
 projection, and every operation is an HTTP call with freshness evidence.
 
+## Declaring
+
+Stores live inside Domains like Feeds do — declare through the Domain
+handle and every name resolves inside it:
+
 ```ts
 const accounts = await client.createDomain("accounts");
 const spec = StateStore.named("employees")              // -> accounts.employees
@@ -20,7 +25,19 @@ const same = accounts.stateStore("employees");
 declared at creation; at most `StateStore.MAX_NAMED_KEYS` (10). Adding a
 key to an existing store has no effect server-side.
 
-## Writing & `AbstractStoreKeySet`
+## Binding a typed facade
+
+The store carries raw bytes on the wire; `codecs` decide what your
+application sees (`accounts.store(name, codecs.json<Employee>())` or
+`accounts.stateStore(name)`).
+
+### Schema codecs — protobuf and Avro
+
+The Riverbed is bytes-only, so schema formats are a client-side
+concern: pass `codecs.protobuf(...)` or `codecs.avro(...)` when binding
+`accounts.store(name, valueCodec)`.
+
+## Writing & `StoreKeySet`
 
 Define a typed `AbstractStoreKeySet` subclass once for your store's secondary keys so every `put` is strongly typed, or use inline builders / records:
 
@@ -70,6 +87,9 @@ await store.put("user-1", "profile-1", {
   note: null,
 });
 await store.delete("user-1");            // mutationId auto-generated
+await store.put("user-1", "profile-1", { department: "eng" }, undefined, {
+  trace: Buffer.from("t-1"),
+});                                     // optional row Metadata
 await store.delete("user-1", "stable-mutation-uuid");
 ```
 
@@ -92,6 +112,10 @@ await store.delete("user-1", "stable-mutation-uuid");
 ```ts
 const row = await store.get("user-1");                  // StoreRow | null
 row?.payload;                                          // Buffer
+row?.metadata;                                         // Record<string, Buffer> | undefined
+row?.createdAtNs;                                      // bigint | undefined (Unix epoch ns when created)
+row?.updatedAtNs;                                      // bigint | undefined (Unix epoch ns of last write)
+row?.updateCount;                                      // number | undefined (monotonic write count)
 row?.freshness;                                        // appliedSeq/committedSeq/behind/servedBy
 
 const { rows, freshness } = await store.getBy("department", "eng");

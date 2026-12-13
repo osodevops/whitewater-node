@@ -339,7 +339,7 @@ for await (const r of store.iterate()) export(r);      // primary-key order
 rather than answering stale. The byte-level `domain.stateStore(name)`
 facade remains for raw access; `domain.feedOps()`, `domain.writer`, and
 `domain.reader` keep byte-level sessions. See
-[docs/stores.md](docs/stores.md) for the full store guide.
+[docs/stores.md](docs/stores.md) for the full store guide. Every returned row also exposes optional record Metadata plus built-in lifecycle counters (`row.metadata`, `row.createdAtNs`, `row.updatedAtNs`, and `row.updateCount`).
 
 ## Working with Pipes
 

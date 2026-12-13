@@ -29,7 +29,7 @@ to a `WhitewaterError` subtype by the wire `code` field:
 the server may or may not have applied the write; **retry with the
 same `requestId`**, never a new one).
 
-### `wire.ts`
+### `Wire`
 
 The only place request bodies are built and responses decoded. Keys,
 payloads, and metadata values are base64 `Buffer`s; `eventTimeNs`/
@@ -119,6 +119,20 @@ await client.commands([{
 `DROP` is spelled in WCL for every resource including stores:
 `await client.wcl("DROP STATESTORE accounts.employees")` ≡ `store.drop()`.
 
+## Domains — strongly-typed navigation
+
+`client.domain(name)` / `await client.getDomain(name)` return a
+strongly-typed handle that composes relative names (`"orders"` ->
+`shop.orders`) and caches catalog views (`feeds`, `readers`, `writers`,
+`subscriptions`, `pipes`, `indexes`, `stateStores`).
+
+### Fluent Readers and Writers
+
+`domain.createReader(feed)` and `domain.createWriter(feed)` return
+builders that declare the resource idempotently and open a session with
+the Feed's codecs bound (`readerId`, `readerStartPoint`, `maxPageSize`,
+`writerId`, `open`).
+
 ## Reading
 
 Three shapes, in increasing durability:
@@ -152,6 +166,16 @@ cooperating consumers: `join` → `claim`/`renew`/`release` → `fetch` →
 - **Named session**: `domain.openWriterSession(name)` returns a
   `session_epoch` in `results[0].data`; bind `domain.writer(name,
   epoch)` and `append` with a stable `requestId` per logical write.
+- **Range-affine owner-direct batching**: `WriterSessionClient` caches
+  `range_routes` and `route_epoch` from `OPEN WRITER SESSION`, partitions
+  multi-range `appendBatch` calls by 16-byte BLAKE3 `keyToken` directly
+  to each range's Append Owner, and refreshes routes via
+  `POST /v1/writers/routes` whenever `feedback.routeEpoch` advances.
+- **Auto-tune & virtual clock**: `PredictiveAutoTuner` and `VirtualClock`
+  ("time machine") adapt batch cap and linger from observed arrival
+  rate, a `[0.0, 1.0]` performance slider, server
+  `queueDepth`/`commitLatencyUs` feedback, and a 96-slot daily load
+  curve.
 - **Ad-hoc**: `domain.feedOps().append(feed, feedAppend)` — ephemeral writer
   identity; same `requestId` dedup rule.
 

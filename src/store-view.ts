@@ -1,3 +1,4 @@
+import { requireSimpleKeyCodec, type SimpleStoreKey } from "./codecs.js";
 import { randomUUID } from "node:crypto";
 import { Codec } from "./codecs.js";
 import type {
@@ -94,7 +95,7 @@ export const StoreKeySet = {
 /** One StateStore row with key and payload decoded through the bound
  * codecs — the {@link StoreRow} fields carry through; only the values
  * are typed. */
-export interface Row<K, V> {
+export interface Row<K extends SimpleStoreKey, V> {
   key: K;
   value: V;
   appliedCursor?: string;
@@ -102,7 +103,7 @@ export interface Row<K, V> {
 }
 
 /** A named-key lookup result: typed rows plus freshness evidence. */
-export interface RowsResult<K, V> {
+export interface RowsResult<K extends SimpleStoreKey, V> {
   rows: Row<K, V>[];
   freshness: StoreFreshness;
 }
@@ -110,7 +111,7 @@ export interface RowsResult<K, V> {
 /** One bounded typed iteration page in primary-key order; `nextKey`
  * continues the scan, `pinnedSeq` is the replica's applied journal
  * position. */
-export interface RowPage<K, V> {
+export interface RowPage<K extends SimpleStoreKey, V> {
   rows: Row<K, V>[];
   nextKey: K | null;
   pinnedSeq: number;
@@ -139,7 +140,7 @@ export interface RowPage<K, V> {
  * const profiles = Store.bind(bound, codecs.utf8(), codecs.json<Profile>());
  * ```
  */
-export class Store<K, V, KS extends StoreKeySet = GenericStoreKeySet> {
+export class Store<K extends SimpleStoreKey, V, KS extends StoreKeySet = GenericStoreKeySet> {
   /** @internal — bind via {@link WhitewaterClient.store} or
    * {@link Store.bind}. */
   constructor(
@@ -147,10 +148,12 @@ export class Store<K, V, KS extends StoreKeySet = GenericStoreKeySet> {
     private readonly keyCodec: Codec<K>,
     private readonly valueCodec: Codec<V>,
     private readonly keySetFactory: () => KS = () => new GenericStoreKeySet() as unknown as KS,
-  ) {}
+  ) {
+    requireSimpleKeyCodec(keyCodec);
+  }
 
   /** Rebind an already-bound byte-level StateStore under typed codecs. */
-  static bind<K, V>(
+  static bind<K extends SimpleStoreKey, V>(
     store: StateStore,
     keyCodec: Codec<K>,
     valueCodec: Codec<V>,
@@ -185,7 +188,7 @@ export class Store<K, V, KS extends StoreKeySet = GenericStoreKeySet> {
     return new Store<K, V, KS2>(this.store, this.keyCodec, this.valueCodec, factory);
   }
 
-  view<K2, V2>(keyCodec: Codec<K2>, valueCodec: Codec<V2>): Store<K2, V2, KS> {
+  view<K2 extends SimpleStoreKey, V2>(keyCodec: Codec<K2>, valueCodec: Codec<V2>): Store<K2, V2, KS> {
     return new Store<K2, V2, KS>(this.store, keyCodec, valueCodec, this.keySetFactory);
   }
 

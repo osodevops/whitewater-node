@@ -7,6 +7,7 @@
 
 import { randomUUID } from "node:crypto";
 import { codecs, type Codec } from "./codecs.js";
+import type { SimpleStoreKey } from "./codecs.js";
 import { asFeed, Domain, feedSchemaToWire, ReaderBuilder, WriterBuilder, type FeedSchema } from "./domain.js";
 import { AmbiguousResult, Conflict, Refused, Unavailable, WhitewaterError } from "./errors.js";
 import { Feed } from "./feed.js";
@@ -1258,8 +1259,8 @@ export class WhitewaterClient {
   /** @internal */
   store<V>(name: string, valueCodec: Codec<V>): Store<string, V>;
   /** @internal */
-  store<K, V>(name: string, keyCodec: Codec<K>, valueCodec: Codec<V>): Store<K, V>;
-  store<K, V>(name: string, a?: Codec<K> | Codec<V>, b?: Codec<V>): Store<K, V> | Store<string, V> | Store<string, string> {
+  store<K extends SimpleStoreKey, V>(name: string, keyCodec: Codec<K>, valueCodec: Codec<V>): Store<K, V>;
+  store<K extends SimpleStoreKey, V>(name: string, a?: Codec<K> | Codec<V>, b?: Codec<V>): Store<K, V> | Store<string, V> | Store<string, string> {
     const bound = StateStore.bound(this.transport, name);
     const keyCodec = b !== undefined ? (a as Codec<K>) : (codecs.utf8() as unknown as Codec<K>);
     const valueCodec = (b ?? a ?? codecs.utf8()) as Codec<V>;

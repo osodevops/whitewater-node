@@ -1,4 +1,5 @@
 import { codecs, type Codec } from "./codecs.js";
+import type { SimpleStoreKey } from "./codecs.js";
 import { Refused, WhitewaterError } from "./errors.js";
 import { Feed, FeedReader, FeedWriter } from "./feed.js";
 import type { ControlExecution, FeedRecord, ReaderStart } from "./models.js";
@@ -122,7 +123,7 @@ export type ScopedRef =
   | string
   | Scoped
   | Feed<unknown, unknown>
-  | Store<unknown, unknown>
+  | Store<SimpleStoreKey, unknown>
   | StateStore
   | SubscriptionRef;
 
@@ -585,8 +586,8 @@ export class Domain {
    */
   store(relative: string): Store<string, string>;
   store<V>(relative: string, valueCodec: Codec<V>): Store<string, V>;
-  store<K, V>(relative: string, keyCodec: Codec<K>, valueCodec: Codec<V>): Store<K, V>;
-  store<K, V>(
+  store<K extends SimpleStoreKey, V>(relative: string, keyCodec: Codec<K>, valueCodec: Codec<V>): Store<K, V>;
+  store<K extends SimpleStoreKey, V>(
     relative: string,
     a?: Codec<K> | Codec<V>,
     b?: Codec<V>,

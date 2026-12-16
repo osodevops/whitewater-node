@@ -246,4 +246,40 @@ describe("typed store facade", () => {
     await profiles.put("emp-6", { id: "emp-6", name: "Frank" }, StoreKeySet.of("passport", "P666", "department", "qa"));
     expect(lastNamed()).toEqual({ passport: "P666", department: "qa" });
   });
+
+  it("rejects class/object key codecs on StateStores while allowing simple keys and Feed object keys", () => {
+    class ObjectKey {
+      constructor(readonly tenant: string, readonly id: number) {}
+    }
+    const accounts = client.domain("accounts");
+    expect(() =>
+      // runtime guard for JS callers / unsafe casts
+      (accounts.store as any)("employees", codecs.json<ObjectKey>(), codecs.json<Profile>()),
+    ).toThrow(/simple-key Codec.*Feed keys/);
+
+    expect(() =>
+      (accounts.store as any)(
+        "employees",
+        codecs.custom<ObjectKey>(() => Buffer.alloc(0), () => new ObjectKey("", 0)),
+        codecs.json<Profile>(),
+      ),
+    ).toThrow(/simple-key Codec/);
+
+    const strStore = accounts.store("employees", codecs.json<Profile>());
+    expect(() => (strStore.view as any)(codecs.json<ObjectKey>(), codecs.json<Profile>())).toThrow(/simple-key Codec/);
+
+    expect(accounts.store("employees", codecs.utf8(), codecs.json<Profile>()).name).toBe("accounts.employees");
+    expect(accounts.store("employees", codecs.bytes(), codecs.json<Profile>()).name).toBe("accounts.employees");
+    expect(accounts.store("employees", codecs.int64(), codecs.json<Profile>()).name).toBe("accounts.employees");
+    expect(accounts.store("employees", codecs.int32(), codecs.json<Profile>()).name).toBe("accounts.employees");
+    expect(accounts.store("employees", codecs.bool(), codecs.json<Profile>()).name).toBe("accounts.employees");
+
+    expect(codecs.int64().decode(codecs.int64().encode(-42n))).toBe(-42n);
+    expect(codecs.int32().decode(codecs.int32().encode(7))).toBe(7);
+    expect(codecs.bool().decode(codecs.bool().encode(true))).toBe(true);
+
+    // Feeds continue to allow object/class keys
+    const feed = accounts.feed("events", codecs.json<ObjectKey>(), codecs.json<Profile>());
+    expect(feed.name).toBe("accounts.events");
+  });
 });

@@ -12,7 +12,7 @@ export {
 } from "./clients.js";
 export type { AppendInput, WhitewaterClientOptions } from "./clients.js";
 export { codecs, textMetadata } from "./codecs.js";
-export type { Codec } from "./codecs.js";
+export type { Codec, SimpleKeyCodec, SimpleStoreKey } from "./codecs.js";
 export { Feed, FeedReader, FeedWriter } from "./feed.js";
 export { Domain, ReaderBuilder, scoped, SubscriptionRef, WriterBuilder } from "./domain.js";
 export type { FeedSchema, SchemaDecl, Scoped, ScopedRef } from "./domain.js";

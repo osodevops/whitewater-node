@@ -690,3 +690,55 @@ export function decodeHotKeys(body: unknown): HotKey[] {
     .filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null)
     .map((evidence) => ({ evidence }));
 }
+
+
+/** Retention and tiering policy bound to a Domain or Feed. */
+export interface HistoryPolicySpec {
+  tierAfterNs?: number | bigint;
+  expireAfterNs?: number | bigint;
+  maxRetainedBytes?: number | bigint;
+}
+
+function historyPolicyToWire(policy: HistoryPolicySpec): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (policy.tierAfterNs !== undefined) out.tier_after_ns = Number(policy.tierAfterNs);
+  if (policy.expireAfterNs !== undefined) out.expire_after_ns = Number(policy.expireAfterNs);
+  if (policy.maxRetainedBytes !== undefined) out.max_retained_bytes = Number(policy.maxRetainedBytes);
+  return out;
+}
+
+export function setHistoryPolicyOnDomain(domain: string, policy: HistoryPolicySpec): Record<string, unknown> {
+  return { command: "set_history_policy", scope: { kind: "domain", name: domain }, policy: historyPolicyToWire(policy) };
+}
+
+export function setHistoryPolicyOnFeed(feed: string, policy: HistoryPolicySpec): Record<string, unknown> {
+  return { command: "set_history_policy", scope: { kind: "feed", name: feed }, policy: historyPolicyToWire(policy) };
+}
+
+export function clearHistoryPolicyOnDomain(domain: string): Record<string, unknown> {
+  return { command: "clear_history_policy", scope: { kind: "domain", name: domain } };
+}
+
+export function clearHistoryPolicyOnFeed(feed: string): Record<string, unknown> {
+  return { command: "clear_history_policy", scope: { kind: "feed", name: feed } };
+}
+
+export function setLegalHold(feed: string, reason?: string | null): Record<string, unknown> {
+  return { command: "set_legal_hold", feed, reason: reason ?? null };
+}
+
+export function dropLegalHold(feed: string): Record<string, unknown> {
+  return { command: "drop_legal_hold", feed };
+}
+
+export function eraseFeed(feed: string): Record<string, unknown> {
+  return { command: "erase_feed", feed };
+}
+
+export function showHistoryPolicies(): Record<string, unknown> {
+  return { command: "show", kind: "history_policies" };
+}
+
+export function showLegalHolds(): Record<string, unknown> {
+  return { command: "show", kind: "legal_holds" };
+}

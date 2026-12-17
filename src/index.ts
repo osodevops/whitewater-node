@@ -106,3 +106,16 @@ export type {
   TemporaryFetchPage,
   WorkLease,
 } from "./models.js";
+
+export {
+  type HistoryPolicySpec,
+  setHistoryPolicyOnDomain,
+  setHistoryPolicyOnFeed,
+  clearHistoryPolicyOnDomain,
+  clearHistoryPolicyOnFeed,
+  setLegalHold,
+  dropLegalHold,
+  eraseFeed,
+  showHistoryPolicies,
+  showLegalHolds,
+} from "./operations.js";

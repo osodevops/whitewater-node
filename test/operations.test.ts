@@ -1,3 +1,4 @@
+import { setHistoryPolicyOnDomain, setHistoryPolicyOnFeed, clearHistoryPolicyOnDomain, clearHistoryPolicyOnFeed, setLegalHold, dropLegalHold, eraseFeed, showHistoryPolicies, showLegalHolds } from "../src/index.js";
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
 import * as http from "node:http";
 import { AddressInfo } from "node:net";
@@ -217,5 +218,27 @@ describe("operational facades", () => {
     expect(JSON.parse(calls[0].body).partial_text).toBeUndefined();
     await client.queryIndex("crm.byregion", indexPredicate.prefix(["emea"], "gold"));
     expect(JSON.parse(calls[1].body).partial_text).toBe("gold");
+  });
+});
+
+
+describe("governance command builders", () => {
+  it("encodes history policy, legal hold, and erase feed commands", () => {
+    const c1 = setHistoryPolicyOnDomain("orders", { tierAfterNs: 1_800_000_000_000, expireAfterNs: 604_800_000_000_000, maxRetainedBytes: 50_000_000_000 });
+    expect(c1.command).toBe("set_history_policy");
+    expect((c1.scope as Record<string, unknown>).kind).toBe("domain");
+    expect((c1.policy as Record<string, unknown>).expire_after_ns).toBe(604_800_000_000_000);
+
+    const c2 = setHistoryPolicyOnFeed("orders.events", { expireAfterNs: 86_400_000_000_000 });
+    expect((c2.scope as Record<string, unknown>).kind).toBe("feed");
+    expect((c2.policy as Record<string, unknown>).tier_after_ns).toBeUndefined();
+
+    expect(clearHistoryPolicyOnDomain("orders").command).toBe("clear_history_policy");
+    expect((clearHistoryPolicyOnFeed("orders.events").scope as Record<string, unknown>).kind).toBe("feed");
+    expect(setLegalHold("orders.events", "litigation-2026").reason).toBe("litigation-2026");
+    expect(dropLegalHold("orders.events").command).toBe("drop_legal_hold");
+    expect(eraseFeed("orders.pii").feed).toBe("orders.pii");
+    expect(showHistoryPolicies().kind).toBe("history_policies");
+    expect(showLegalHolds().kind).toBe("legal_holds");
   });
 });

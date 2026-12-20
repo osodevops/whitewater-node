@@ -16,6 +16,16 @@ export class WhitewaterError extends Error {
     super(message);
     this.name = new.target.name;
   }
+
+  /** True when a create was refused because the resource is already
+   * declared (`resource.exists`). Servers that predate the code sent only
+   * the message, so a code-less refusal falls back to the server's exact
+   * refusal prefix — never a loose text match. */
+  isAlreadyExists(): boolean {
+    return this.code !== null
+      ? this.code === "resource.exists"
+      : this.message.includes("resource already exists: ");
+  }
 }
 
 /** Non-retryable refusal (4xx without a more specific code). */

@@ -260,7 +260,7 @@ export class WriterSessionClient {
     return wire.appendResult(await this.transport.post("/v1/writers/append", body));
   }
 
-  applyRouteNode(node: Record<string, unknown> | undefined): void {
+  async applyRouteNode(node: Record<string, unknown> | undefined): Promise<void> {
     if (!node) return;
     const epoch = typeof node.route_epoch === "number" ? node.route_epoch : 0;
     const raw = Array.isArray(node.range_routes)
@@ -269,7 +269,6 @@ export class WriterSessionClient {
         ? node.routes
         : null;
     if (!raw || raw.length === 0) return;
-    const eps = this.transport.getEndpoints();
     const entries: WriterRouteEntry[] = [];
     for (const item of raw) {
       if (!item || typeof item !== "object") continue;
@@ -279,15 +278,9 @@ export class WriterSessionClient {
         : null;
       const endExclusive = endHex ? Buffer.from(endHex, "hex") : null;
       const owner = typeof obj.owner === "string" ? obj.owner : "";
-      let ownerBase = "";
-      for (let i = 0; i < eps.length; i++) {
-        const num = String(i + 1);
-        if (owner.endsWith("node" + num) || owner.endsWith("-" + num)) {
-          ownerBase = eps[i];
-          break;
-        }
-      }
-      if (!ownerBase && eps.length > 0) ownerBase = eps[0];
+      // An owner no configured endpoint reports stays "": the batch goes to
+      // any Node, which forwards. Names are never guessed.
+      const ownerBase = await this.transport.endpointForNode(owner);
       entries.push({ endExclusive, ownerBase });
     }
     this._routeEpoch = epoch;
@@ -298,7 +291,7 @@ export class WriterSessionClient {
     const response = (await this.transport.post("/v1/writers/routes", {
       writer: this.writer,
     })) as Record<string, unknown>;
-    this.applyRouteNode(response);
+    await this.applyRouteNode(response);
     return this._routeEpoch;
   }
 
@@ -415,7 +408,7 @@ export class ReaderSessionClient {
     private readonly reader: string,
   ) {}
 
-  async open(capacity = 64, requestId = randomUUID()): Promise<ReaderSession> {
+  async open(capacity = DEFAULT_MAX_PAGE_SIZE, requestId = randomUUID()): Promise<ReaderSession> {
     const body = { request_id: requestId, reader: this.reader, capacity };
     return wire.readerSession(await this.transport.post("/v1/readers/open", body));
   }
@@ -745,7 +738,7 @@ export class Subscription {
     try {
       await this.client.createReader(this.readerName, this.feed, this.start);
     } catch (error) {
-      if (!(error instanceof WhitewaterError && error.message.includes("exists"))) {
+      if (!(error instanceof WhitewaterError && error.isAlreadyExists())) {
         throw error;
       }
     }
@@ -1734,7 +1727,11 @@ export class StateStoresClient {
   }
 }
 
-const SUBSCRIBE_CAPACITY = 128;
+/** Default records per page for consumers, subscriptions and Reader
+ * builders. Each page costs a durable progress commit, so small pages cap
+ * throughput; smaller pages only narrow replay after a crash. */
+export const DEFAULT_MAX_PAGE_SIZE = 1000;
+const SUBSCRIBE_CAPACITY = DEFAULT_MAX_PAGE_SIZE;
 
 /** Lowercase dotted names: `^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)*$`, ≤512 bytes. */
 function dotted(name: string): string {

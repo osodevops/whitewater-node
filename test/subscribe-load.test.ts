@@ -184,7 +184,7 @@ describe("subscribe + load", () => {
         let response: unknown = {};
         if (path === "/v1/admin/wcl") {
           status = 400;
-          response = { error: "Reader hr.view already exists" };
+          response = { error: "resource already exists: Reader hr.view", code: "resource.exists" };
         } else if (path === "/v1/readers/open") {
           status = 400;
           response = { error: "stale session epoch", code: "stale_epoch" };

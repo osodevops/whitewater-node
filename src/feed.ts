@@ -17,6 +17,7 @@ import type {
 } from "./models.js";
 import { ReaderStart } from "./models.js";
 import { FeedConsumer } from "./consumer.js";
+import { DEFAULT_MAX_PAGE_SIZE } from "./clients.js";
 import type {
   ReaderSessionClient,
   Subscription,
@@ -552,7 +553,7 @@ export class Feed<K, V> {
     try {
       await this.client.createWriter(writerName, this.name);
     } catch (error) {
-      if (!(error instanceof WhitewaterError && error.message.includes("exists"))) {
+      if (!(error instanceof WhitewaterError && error.isAlreadyExists())) {
         throw error;
       }
     }
@@ -564,7 +565,7 @@ export class Feed<K, V> {
         throw new Error(`open_writer_session returned no session_epoch for ${writerName}`);
       }
       const sessionClient = this.client.writer(writerName, epoch);
-      sessionClient.applyRouteNode(data);
+      await sessionClient.applyRouteNode(data);
       return sessionClient;
     };
     return new FeedWriter<K, V>(
@@ -583,14 +584,14 @@ export class Feed<K, V> {
    */
   async reader(
     readerName: string,
-    maxPageSize = 64,
+    maxPageSize = DEFAULT_MAX_PAGE_SIZE,
     start: ReaderStart = ReaderStart.beginning(),
   ): Promise<FeedReader<K, V>> {
     readerName = this.scope(readerName);
     try {
       await this.client.createReader(readerName, this.name, start);
     } catch (error) {
-      if (!(error instanceof WhitewaterError && error.message.includes("exists"))) {
+      if (!(error instanceof WhitewaterError && error.isAlreadyExists())) {
         throw error;
       }
     }

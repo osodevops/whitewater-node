@@ -69,7 +69,7 @@ export class FeedConsumer<K, V> implements AsyncIterable<FeedMessage<K, V>> {
     return this;
   }
 
-  /** Max records delivered per page (default 128). */
+  /** Max records delivered per page (default {@link DEFAULT_MAX_PAGE_SIZE}). */
   maxPageSize(maxPageSize: number): this {
     this.maxPageSizeValue = maxPageSize;
     return this;

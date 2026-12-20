@@ -11,6 +11,10 @@ import { SchemaRegistry } from "./schema-registry.js";
 export class Transport {
   private next = 0;
   readonly schemaRegistry = new SchemaRegistry(this);
+  /** storage_node_id -> the configured endpoint that reported it on /health. */
+  private readonly nodeIdentities = new Map<string, string>();
+  private identitiesProbedAt = 0;
+  private identityProbe: Promise<void> | null = null;
 
   constructor(
     private readonly endpoints: string[],
@@ -25,6 +29,43 @@ export class Transport {
 
   getEndpoints(): readonly string[] {
     return this.endpoints;
+  }
+
+  /**
+   * The configured endpoint whose `GET /health` reports `storageNodeId` —
+   * how a range owner maps to an address this client can reach — or ""
+   * when none does (send anywhere; the Node forwards). Probes lazily, at
+   * most once per 30s.
+   */
+  async endpointForNode(storageNodeId: string): Promise<string> {
+    if (!storageNodeId) return "";
+    const known = this.nodeIdentities.get(storageNodeId);
+    if (known !== undefined) return known;
+    if (this.identitiesProbedAt !== 0 && Date.now() - this.identitiesProbedAt < 30_000) {
+      await this.identityProbe;
+      return this.nodeIdentities.get(storageNodeId) ?? "";
+    }
+    this.identitiesProbedAt = Date.now();
+    this.identityProbe = Promise.all(
+      this.endpoints.map(async (base) => {
+        try {
+          const response = await fetch(base + "/health", {
+            method: "GET",
+            headers: this.headers(),
+            signal: AbortSignal.timeout(5_000),
+          });
+          if (!response.ok) return;
+          const health = (await response.json()) as { storage_node_id?: unknown };
+          if (typeof health.storage_node_id === "string" && health.storage_node_id) {
+            this.nodeIdentities.set(health.storage_node_id, base);
+          }
+        } catch {
+          // An unreachable Node stays unmapped until the next probe.
+        }
+      }),
+    ).then(() => undefined);
+    await this.identityProbe;
+    return this.nodeIdentities.get(storageNodeId) ?? "";
   }
 
   private endpoint(): string {

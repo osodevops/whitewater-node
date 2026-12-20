@@ -6,7 +6,7 @@ import type { ControlExecution, FeedRecord, ReaderStart } from "./models.js";
 import { ReaderStart as readerStart } from "./models.js";
 import { Pipe } from "./operations.js";
 import type { IndexPage, IndexPredicate, PipeInfo, PipeOperation } from "./operations.js";
-import { StateStore } from "./clients.js";
+import { DEFAULT_MAX_PAGE_SIZE, StateStore } from "./clients.js";
 import type { Subscription, SubscriptionMemberClient,
   ReaderSessionClient, WriterSessionClient, FeedClient } from "./clients.js";
 import { Store } from "./store-view.js";
@@ -747,7 +747,7 @@ function rows(data: unknown): Row[] {
 export class ReaderBuilder<K, V> {
   private id: string | null = null;
   private start: ReaderStart = readerStart.beginning();
-  private pageSize = 128;
+  private pageSize = DEFAULT_MAX_PAGE_SIZE;
 
   /** @internal — build via {@link WhitewaterClient.createReader}. */
   constructor(

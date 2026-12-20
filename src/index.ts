@@ -9,6 +9,7 @@ export {
   VirtualClock,
   WhitewaterClient,
   WriterSessionClient,
+  DEFAULT_MAX_PAGE_SIZE,
 } from "./clients.js";
 export type { AppendInput, WhitewaterClientOptions } from "./clients.js";
 export { codecs, textMetadata } from "./codecs.js";

@@ -436,6 +436,7 @@ export class FakeRiverbed {
     return {
       status: "ok",
       node_id: NODE_ID,
+      storage_node_id: NODE_ID,
       members: 1,
       protocol: { major: 1, minor: 0 },
       limits: { ...LIMITS },
@@ -503,7 +504,7 @@ export class FakeRiverbed {
 
     if ((m = /^CREATE\s+WRITER\s+(\S+)\s+TO\s+(\S+)$/i.exec(text))) {
       const [, name, feedName] = m;
-      if (this.writers.has(name)) refuse(400, `writer '${name}' already exists`);
+      if (this.writers.has(name)) refuse(400, `resource already exists: Writer ${name}`, "resource.exists");
       this.writers.set(name, new FakeWriter(name, this.feed(feedName).name));
       return ok();
     }
@@ -515,7 +516,7 @@ export class FakeRiverbed {
     }
     if ((m = /^CREATE\s+READER\s+(\S+)\s+FROM\s+(\S+)(?:\s+START\s+AT\s+(.+))?$/i.exec(text))) {
       const [, name, feedName, start] = m;
-      if (this.readers.has(name)) refuse(400, `reader '${name}' already exists`);
+      if (this.readers.has(name)) refuse(400, `resource already exists: Reader ${name}`, "resource.exists");
       const feed = this.feed(feedName);
       const reader = new FakeReader(name, feed.name);
       reader.startKind = this.startKind(start);
@@ -531,7 +532,7 @@ export class FakeRiverbed {
       return ok();
     }
     if ((m = /^CREATE\s+FEED\s+(\S+)$/i.exec(text))) {
-      if (this.feeds.has(m[1])) refuse(400, `feed '${m[1]}' already exists`);
+      if (this.feeds.has(m[1])) refuse(400, `resource already exists: Feed ${m[1]}`, "resource.exists");
       this.feed(m[1]);
       return ok({ feed_id: this.feed(m[1]).id });
     }
@@ -539,7 +540,7 @@ export class FakeRiverbed {
       (m = /^CREATE\s+SUBSCRIPTION\s+(\S+)\s+FROM\s+(\S+)(?:\s+START\s+AT\s+(.+))?$/i.exec(text))
     ) {
       if (this.subscriptions.has(m[1])) {
-        refuse(400, `subscription '${m[1]}' already exists`);
+        refuse(400, `resource already exists: Subscription ${m[1]}`, "resource.exists");
       }
       this.subscriptions.set(m[1], {
         id: randomUUID(),
@@ -550,7 +551,7 @@ export class FakeRiverbed {
       return ok();
     }
     if ((m = /^CREATE\s+DOMAIN\s+(\S+)$/i.exec(text))) {
-      if (this.domains.has(m[1])) refuse(400, `domain '${m[1]}' already exists`);
+      if (this.domains.has(m[1])) refuse(400, `resource already exists: Domain ${m[1]}`, "resource.exists");
       this.domain(m[1]);
       return ok(this.resourceRow("domains", this.domains.get(m[1])!, m[1]));
     }
@@ -558,7 +559,7 @@ export class FakeRiverbed {
       return ok(this.describe(m[1].toUpperCase(), m[2]));
     }
     if ((m = /^CREATE\s+ROLE\s+(\S+)$/i.exec(text))) {
-      if (this.roles.has(m[1])) refuse(400, `role '${m[1]}' already exists`);
+      if (this.roles.has(m[1])) refuse(400, `resource already exists: Role ${m[1]}`, "resource.exists");
       this.roles.add(m[1]);
       this.roleIds.set(m[1], randomUUID());
       return ok();

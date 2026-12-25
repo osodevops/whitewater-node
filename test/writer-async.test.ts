@@ -1,3 +1,4 @@
+import { decodeAppendFramePageToJson, FRAMES_MEDIA_TYPE } from "../src/wire.js";
 /** FeedWriter.write()/writeEvent() — the always-async coalesced write
  * path. Mirrors the Java FeedWriter tests: per-record promises resolve
  * on majority commit, the sender coalesces queued writes into one
@@ -67,7 +68,7 @@ describe("FeedWriter.write()", () => {
       req.on("data", (c) => chunks.push(c));
       req.on("end", () => {
         const path = (req.url ?? "").split("?")[0];
-        const body = Buffer.concat(chunks).toString("utf8");
+        const rawBuf = Buffer.concat(chunks); const body = String(req.headers["content-type"] ?? "").startsWith(FRAMES_MEDIA_TYPE) ? JSON.stringify(decodeAppendFramePageToJson(rawBuf)) : rawBuf.toString("utf8");
         calls.push({ method: req.method ?? "GET", path, body });
         const [status, response] = route(path, body);
         res.statusCode = status;

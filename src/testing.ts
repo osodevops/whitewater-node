@@ -1,3 +1,4 @@
+import { decodeAppendFramePageToJson, encodeBatchResponseFrames, FRAMES_MEDIA_TYPE } from "./wire.js";
 /**
  * `FakeRiverbed` — an in-process Riverbed double for application unit
  * tests. `createFakeRiverbed()` serves real loopback HTTP on
@@ -237,6 +238,10 @@ export interface FakeRiverbedOptions {
 export class FakeRiverbed {
   private readonly server: Server;
   private readonly sockets = new Set<Socket>();
+  private _binaryAppendBatches = 0;
+  private _routeEpoch = 1;
+  get binaryAppendBatches(): number { return this._binaryAppendBatches; }
+  setRouteEpoch(epoch: number): void { this._routeEpoch = epoch; }
   private readonly feeds = new Map<string, FakeFeed>();
   private readonly writers = new Map<string, FakeWriter>();
   private readonly readers = new Map<string, FakeReader>();
@@ -305,8 +310,30 @@ export class FakeRiverbed {
   private async serve(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
-      const body = req.method === "GET" ? {} : asObj(await readJson(req));
+      const contentType = String(req.headers["content-type"] ?? "");
+      const accept = String(req.headers["accept"] ?? "");
+      const isFrames = contentType.startsWith(FRAMES_MEDIA_TYPE) && url.pathname === "/v1/writers/append-batch";
+      const wantsFrames = accept.includes(FRAMES_MEDIA_TYPE) && url.pathname === "/v1/writers/append-batch";
+      let body: Json;
+      if (req.method === "GET") {
+        body = {};
+      } else if (isFrames) {
+        this._binaryAppendBatches += 1;
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        body = decodeAppendFramePageToJson(Buffer.concat(chunks));
+      } else {
+        body = asObj(await readJson(req));
+      }
       const result = await this.route(req.method ?? "GET", url.pathname, url.searchParams, body);
+      if (wantsFrames && result && typeof result === "object" && !Array.isArray(result)) {
+        const frameBuf = encodeBatchResponseFrames(result as Json);
+        res.statusCode = 200;
+        res.setHeader("content-type", FRAMES_MEDIA_TYPE);
+        res.setHeader("x-whitewater-route-epoch", String(this._routeEpoch));
+        res.end(frameBuf);
+        return;
+      }
       reply(res, 200, result);
     } catch (error) {
       if (error instanceof HttpError) {
@@ -349,6 +376,11 @@ export class FakeRiverbed {
           return this.commands(body);
         case "/v1/writers/append":
           return this.writerAppend(asObj(body));
+        case "/v1/writers/routes":
+          return {
+            route_epoch: this._routeEpoch,
+            range_routes: [{ range_id: "r1", owner: NODE_ID, end_exclusive: null }],
+          };
         case "/v1/writers/append-batch":
           return this.writerAppendBatch(asObj(body));
         case "/v1/readers/open":

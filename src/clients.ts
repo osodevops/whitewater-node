@@ -218,6 +218,7 @@ export class WriterSessionClient {
     private readonly writer: string,
     private readonly _sessionEpoch: number,
     private readonly compression = false,
+    private readonly binaryAppends = true,
   ) {}
 
   /** The session's fencing epoch. */
@@ -231,10 +232,23 @@ export class WriterSessionClient {
   }
 
   useCompression(enabled = true): WriterSessionClient {
-    const next = new WriterSessionClient(this.transport, this.writer, this.sessionEpoch, enabled);
+    const next = new WriterSessionClient(this.transport, this.writer, this.sessionEpoch, enabled, this.binaryAppends);
     next._routeEpoch = this._routeEpoch;
     next._routes = this._routes;
     return next;
+  }
+
+  /** Toggle binary FSA1/FSB1 append frames (enabled by default). */
+  useBinary(enabled = true): WriterSessionClient {
+    const next = new WriterSessionClient(this.transport, this.writer, this.sessionEpoch, this.compression, enabled);
+    next._routeEpoch = this._routeEpoch;
+    next._routes = this._routes;
+    return next;
+  }
+
+  /** Opt out of binary FSA1/FSB1 append frames in favor of JSON+base64. */
+  useJson(enabled = true): WriterSessionClient {
+    return this.useBinary(!enabled);
   }
 
   async validateWrite(key: Buffer | null | undefined, payload: Buffer): Promise<void> {
@@ -345,20 +359,48 @@ export class WriterSessionClient {
     records: AppendInput[],
     cachedEpoch: number,
   ): Promise<AppendBatchResult> {
+    const prepared = [];
     for (const r of records) {
       await this.validateWrite(r.key, r.payload);
+      prepared.push({
+        requestId: r.requestId ?? randomUUID(),
+        key: r.key ?? null,
+        payload: r.payload,
+        eventTimeNs: r.eventTimeNs ?? null,
+        metadata: r.metadata ?? {},
+      });
+    }
+    if (this.binaryAppends && typeof this.transport.postFramesOn === "function") {
+      const page = wire.encodeAppendFramePage(this.writer, this.sessionEpoch, this.compression, prepared);
+      if (page !== null) {
+        let reply: { body: Buffer; contentType: string; routeEpoch: number };
+        if (target) {
+          try { reply = await this.transport.postFramesOn(target, "/v1/writers/append-batch", page); }
+          catch (err) {
+            if (err instanceof Unavailable) reply = await this.transport.postFramesOn("", "/v1/writers/append-batch", page);
+            else throw err;
+          }
+        } else {
+          reply = await this.transport.postFramesOn("", "/v1/writers/append-batch", page);
+        }
+        let batchResult: AppendBatchResult;
+        if (reply.body.length >= 4 && reply.body.subarray(0, 4).toString("ascii") === "FSB1") {
+          batchResult = wire.decodeBatchResponseFrames(reply.body, reply.routeEpoch);
+        } else {
+          const parsed = (reply.body.length ? JSON.parse(reply.body.toString("utf8")) : {}) as { results?: unknown[]; feedback?: unknown };
+          const fb = wire.feedback(parsed.feedback);
+          if (fb.routeEpoch === 0 && reply.routeEpoch > 0) fb.routeEpoch = reply.routeEpoch;
+          batchResult = { results: (parsed.results ?? []).map(wire.appendResult), feedback: fb };
+        }
+        if ((batchResult.feedback.routeEpoch ?? 0) > 0 && cachedEpoch > 0 && batchResult.feedback.routeEpoch !== cachedEpoch) {
+          try { await this.refreshRoutes(); } catch { }
+        }
+        return batchResult;
+      }
     }
     const body = {
-      records: records.map((r) =>
-        wire.appendRequest(
-          r.requestId ?? randomUUID(),
-          this.writer,
-          this.sessionEpoch,
-          r.key ?? null,
-          r.payload,
-          r.eventTimeNs ?? null,
-          r.metadata ?? {},
-        ),
+      records: prepared.map((r) =>
+        wire.appendRequest(r.requestId, this.writer, this.sessionEpoch, r.key, r.payload, r.eventTimeNs, r.metadata),
       ),
     };
     if (this.compression) {
@@ -366,39 +408,19 @@ export class WriterSessionClient {
     }
     let response: { results?: unknown[]; feedback?: unknown };
     if (target) {
-      try {
-        response = (await this.transport.postOn(target, "/v1/writers/append-batch", body)) as {
-          results?: unknown[];
-          feedback?: unknown;
-        };
-      } catch (err) {
-        if (err instanceof Unavailable) {
-          response = (await this.transport.post("/v1/writers/append-batch", body)) as {
-            results?: unknown[];
-            feedback?: unknown;
-          };
-        } else {
-          throw err;
-        }
+      try { response = (await this.transport.postOn(target, "/v1/writers/append-batch", body)) as { results?: unknown[]; feedback?: unknown }; }
+      catch (err) {
+        if (err instanceof Unavailable) response = (await this.transport.post("/v1/writers/append-batch", body)) as { results?: unknown[]; feedback?: unknown };
+        else throw err;
       }
     } else {
-      response = (await this.transport.post("/v1/writers/append-batch", body)) as {
-        results?: unknown[];
-        feedback?: unknown;
-      };
+      response = (await this.transport.post("/v1/writers/append-batch", body)) as { results?: unknown[]; feedback?: unknown };
     }
     const fb = wire.feedback(response.feedback);
     if ((fb.routeEpoch ?? 0) > 0 && cachedEpoch > 0 && fb.routeEpoch !== cachedEpoch) {
-      try {
-        await this.refreshRoutes();
-      } catch {
-        // best-effort route cache refresh
-      }
+      try { await this.refreshRoutes(); } catch { }
     }
-    return {
-      results: (response.results ?? []).map(wire.appendResult),
-      feedback: fb,
-    };
+    return { results: (response.results ?? []).map(wire.appendResult), feedback: fb };
   }
 }
 
@@ -772,6 +794,8 @@ export interface WhitewaterClientOptions {
   apiKey: string;
   endpoints: string[];
   timeoutMs?: number;
+  tlsCaPem?: string | Buffer;
+  tlsCaCertPath?: string;
 }
 
 export class WhitewaterClient {
@@ -787,7 +811,7 @@ export class WhitewaterClient {
   readonly stateStores: StateStoresClient;
 
   constructor(options: WhitewaterClientOptions) {
-    this.transport = new Transport(options.endpoints, options.apiKey, options.timeoutMs);
+    this.transport = new Transport(options.endpoints, options.apiKey, options.timeoutMs, options.tlsCaPem, options.tlsCaCertPath);
     this.feeds = new FeedClient(this.transport);
     this.stateStores = new StateStoresClient(this.transport);
   }

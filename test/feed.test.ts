@@ -1,3 +1,4 @@
+import { decodeAppendFramePageToJson, FRAMES_MEDIA_TYPE } from "../src/wire.js";
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
 import * as http from "node:http";
 import { AddressInfo } from "node:net";
@@ -109,7 +110,7 @@ describe("typed feed facade", () => {
       req.on("data", (c) => chunks.push(c));
       req.on("end", () => {
         const path = (req.url ?? "").split("?")[0];
-        calls.push({ method: req.method ?? "GET", path, body: Buffer.concat(chunks).toString("utf8") });
+        const rawBuf = Buffer.concat(chunks); const body = String(req.headers["content-type"] ?? "").startsWith(FRAMES_MEDIA_TYPE) ? JSON.stringify(decodeAppendFramePageToJson(rawBuf)) : rawBuf.toString("utf8"); calls.push({ method: req.method ?? "GET", path, body });
         const [status, response] = route(path);
         res.statusCode = status;
         res.setHeader("content-type", "application/json");
